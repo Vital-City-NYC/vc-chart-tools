@@ -2,7 +2,8 @@
      Paste this whole block into Ghost Admin > Settings > Code injection > Site footer.
      - Every chart (Flourish, and our own GitHub Pages embeds) gets its own address,
        like /<piece>/#chart-29912219. Opening that address scrolls to the chart.
-     - "Link to this chart" copies that address.
+     - "Link to this chart" copies that address. Our own GitHub Pages embeds get the address
+       but no buttons: they have their own.
      - "See the data behind this chart" (Flourish charts and Flourish stories) opens the chart's
        numbers in a table under the chart, with the original source and a CSV download.
        A story shows a table for each chart in it, leaving out slides that only build up
@@ -514,6 +515,9 @@
     if (used[id]) { used[id] += 1; id = id + '-' + used[id]; } else { used[id] = 1; }
     if (!block.id) block.id = id; else id = block.id;
     block.setAttribute('data-vc-chart', '');
+    // Our own embeds (GitHub Pages) carry their own share and full-screen buttons, so they
+    // get the address above (links to /<piece>/#chart-... still land on them) but no button row.
+    if (!/flourish/.test(info.source)) return;
 
     // Many pieces already have a hand-made line under the chart: "View Chart, Download Data"
     // (Flourish page + a staff Google Sheet) or just "View Chart". When that line holds nothing
