@@ -1,21 +1,25 @@
 <!-- Vital City chart tools: "See the data behind this chart" and "Link to this chart".
-     Paste this whole block into Ghost Admin > Settings > Code injection > Site footer.
+     Loaded by one line in Ghost Admin > Settings > Code injection > Site footer.
      - Every chart (Flourish, and our own GitHub Pages embeds) gets its own address,
        like /<piece>/#chart-29912219. Opening that address scrolls to the chart.
-     - "Link to this chart" copies that address. Our own GitHub Pages embeds get the address
-       but no buttons: they have their own.
+     - "Link to this chart" copies that address.
      - "See the data behind this chart" (Flourish charts and Flourish stories) opens the chart's
        numbers in a table under the chart, with the original source and a CSV download.
        A story shows a table for each chart in it, leaving out slides that only build up
        to a later slide.
      - "Download the data" saves the same numbers as a CSV in one click. A story becomes one
        file, each chart under its title.
-     - "Open full size" opens the chart on its own page (Flourish charts only).
+     - "Open full size" opens the chart on its own page.
      - An old hand-made "View Chart, Download Data" line under a chart is hidden and its links
        folded in: View Chart becomes "Open full size", Download Data becomes
        "Full data in Google Sheets" inside the data panel.
-     Staff shortcut: Option-click (Alt-click) "Link to this chart" to copy the Flourish link.
-     To turn it all off, delete this block. -->
+     - Our own GitHub Pages embeds get no buttons, unless the chart opts in by publishing
+       chart-data.json next to its page (format below, at chartsFromFile). Charts that look
+       like Flourish charts opt in; tools, maps and explorers with their own buttons don't.
+       When one opts in, a "full screen" link in its Ghost embed snippet is hidden, since
+       "Open full size" replaces it.
+     Staff shortcut: Option-click (Alt-click) "Link to this chart" to copy the source link.
+     To turn it all off, delete that line. -->
 <style>
 .vc-charttools{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px 20px;margin:4px 0 18px !important;padding:0;}
 .vc-charttools a.vc-tool{color:#666 !important;text-decoration:none !important;}
@@ -101,10 +105,15 @@
     if (m) {
       var file = (m[2] || '').replace(/(^|\/)index\.html?$/, '').replace(/\.html?$/, '')
         .replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase();
+      var key = (/[?&]chart=([^&#]+)/.exec(src) || [])[1] || null;
       return {
-        id: 'chart-' + m[1].toLowerCase() + (file ? '-' + file : ''),
+        id: 'chart-' + m[1].toLowerCase() + (file ? '-' + file : '') + (key ? '-' + key.toLowerCase().replace(/[^a-z0-9]+/g, '-') : ''),
         source: src.replace(/([?&])embed=1(&|$)/, '$1').replace(/[?&]$/, ''),
-        dataUrl: null
+        dataUrl: null,
+        // An opted-in chart publishes chart-data.json in the same folder as its page.
+        // &chart=<key> in the embed address picks one chart when the page has several.
+        ours: src.split(/[?#]/)[0].replace(/[^\/]*$/, '') + 'chart-data.json',
+        key: key
       };
     }
     return null;
@@ -394,7 +403,33 @@
 
   // charts: one entry for a single chart, several for a story.
   // Fetch a chart's (or story's) data once; the table and the download button share it.
+  // Our own charts' chart-data.json, in the shape the panel uses:
+  //   { "charts": [ { "key": "yearly", "title": "...", "subtitle": "...", "decimals": 1,
+  //                   "tables": [ { "name": "...", "rows": [["Year", "Homes"], [1920, 31000]] } ],
+  //                   "sources": [ { "name": "...", "url": "..." } ] } ] }
+  // The first row of each table is the header. "key", "subtitle" and "decimals" are optional.
+  // With a key (from &chart= in the embed address), only that chart; otherwise all of them.
+  function chartsFromFile(v, key) {
+    var list = (v && v.charts) || [];
+    if (key) list = list.filter(function (c) { return c.key === key; });
+    return list.map(function (c) {
+      return {
+        title: plain(c.title || ''),
+        subtitle: plain(c.subtitle || ''),
+        nDec: typeof c.decimals === 'number' ? c.decimals : null,
+        tables: (c.tables || []).map(function (t) {
+          return { name: plain(t.name || ''), rows: (t.rows || []).map(function (r) {
+            return r.map(function (x) { return x == null ? '' : String(x); });
+          }) };
+        }).filter(function (t) { return t.rows.length > 1; }),
+        sources: (c.sources || []).filter(function (s) { return s && s.name; })
+          .map(function (s) { return { name: plain(s.name), url: s.url || '' }; })
+      };
+    }).filter(function (c) { return c.tables.length; });
+  }
+
   function loadCharts(info) {
+    if (info.local) return Promise.resolve(info.local);
     if (!info.loading) {
       info.loading = fetch(info.dataUrl).then(function (r) {
         if (!r.ok) throw new Error(r.status);
@@ -515,9 +550,34 @@
     if (used[id]) { used[id] += 1; id = id + '-' + used[id]; } else { used[id] = 1; }
     if (!block.id) block.id = id; else id = block.id;
     block.setAttribute('data-vc-chart', '');
-    // Our own embeds (GitHub Pages) carry their own share and full-screen buttons, so they
-    // get the address above (links to /<piece>/#chart-... still land on them) but no button row.
-    if (!/flourish/.test(info.source)) return;
+    if (/flourish/.test(info.source)) { addTools(block, id, info); return; }
+
+    // Our own embeds (GitHub Pages) get the address above, so links to /<piece>/#chart-...
+    // land on them, but buttons only if the chart opts in with a chart-data.json.
+    // Most of our tools carry their own buttons and have no such file.
+    if (!info.ours) return;
+    fetch(info.ours).then(function (r) {
+      if (!r.ok) throw new Error(r.status);
+      return r.json();
+    }).then(function (v) {
+      var charts = chartsFromFile(v, info.key);
+      if (!charts.length) return;
+      info.local = charts;
+      info.dataUrl = info.ours;
+      info.view = info.source;
+      // The embed snippet's own "Open full screen" link: "Open full size" replaces it.
+      Array.prototype.forEach.call(block.querySelectorAll('a[href*=".github.io/"]'), function (a) {
+        var p = a.closest('p');
+        var rest = p ? p.cloneNode(true) : null;
+        if (rest) Array.prototype.forEach.call(rest.querySelectorAll('a'), function (x) { x.remove(); });
+        if (p && /^[\s,.;:|\u00b7\u2022\u00a0\u2013\u2014-]*$/.test(rest.textContent)) p.style.setProperty('display', 'none', 'important');
+        else a.style.setProperty('display', 'none', 'important');
+      });
+      addTools(block, id, info);
+    }, function () {});
+  });
+
+  function addTools(block, id, info) {
 
     // Many pieces already have a hand-made line under the chart: "View Chart, Download Data"
     // (Flourish page + a staff Google Sheet) or just "View Chart". When that line holds nothing
@@ -643,7 +703,7 @@
     }
     last.parentNode.insertBefore(row, last.nextSibling);
     tighten(after, row, follower, below);
-  });
+  }
 
   // Pages put their own space under charts (a gap between items on /data/, a bottom margin
   // on older pieces). Measure what's really there and pull the buttons up close to the chart,
