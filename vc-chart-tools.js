@@ -14,8 +14,9 @@
    folded in: View Chart becomes "Open full size", Download Data becomes
    "Full data in Google Sheets" inside the data panel.
    - Our own GitHub Pages embeds get no buttons, unless the chart opts in by publishing
-   chart-data.json next to its page (format below, at chartsFromFile). Charts that look
-   like Flourish charts opt in; tools, maps and explorers with their own buttons don't.
+   chart-data.json next to its page (format below, at chartsFromFile). Only charts that
+   look like Flourish charts opt in: not maps, explorers, calculators, diagrams or other
+   tools, which have their own controls.
    When one opts in, a "full screen" link in its Ghost embed snippet is hidden, since
    "Open full size" replaces it.
    Staff shortcut: Option-click (Alt-click) "Link to this chart" to copy the source link.
@@ -88,9 +89,10 @@
         source: src.replace(/([?&])embed=1(&|$)/, '$1').replace(/[?&]$/, ''),
         dataUrl: null,
         // An opted-in chart publishes chart-data.json in the same folder as its page.
-        // &chart=<key> in the embed address picks one chart when the page has several.
+        // Which entries are this chart's: &chart=<key> in the embed address, else the page's
+        // file name (charts/all.html -> "all"), else every entry in the file.
         ours: src.split(/[?#]/)[0].replace(/[^\/]*$/, '') + 'chart-data.json',
-        key: key
+        key: key || ((/([^\/?#]+)\.html?(?:[?#]|$)/.exec(src) || [])[1] || '').replace(/^index$/i, '') || null
       };
     }
     return null;
@@ -385,10 +387,11 @@
   //                   "tables": [ { "name": "...", "rows": [["Year", "Homes"], [1920, 31000]] } ],
   //                   "sources": [ { "name": "...", "url": "..." } ] } ] }
   // The first row of each table is the header. "key", "subtitle" and "decimals" are optional.
-  // With a key (from &chart= in the embed address), only that chart; otherwise all of them.
+  // "key" can be a list, for a chart that is embedded alone and also as part of a set.
+  // With a key (see describe), only the entries that carry it; otherwise all of them.
   function chartsFromFile(v, key) {
     var list = (v && v.charts) || [];
-    if (key) list = list.filter(function (c) { return c.key === key; });
+    if (key) list = list.filter(function (c) { return [].concat(c.key).indexOf(key) >= 0; });
     return list.map(function (c) {
       return {
         title: plain(c.title || ''),
