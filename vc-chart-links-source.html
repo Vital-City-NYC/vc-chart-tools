@@ -698,7 +698,12 @@
 
     // Measure the space the page had before the next paragraph, then put the buttons in.
     var last = oldLine || after;
+    // The next thing the reader sees. Skip what isn't laid out (a <script> after an embed,
+    // hidden elements): those report a position of 0, which once added 10,000px of space.
     var follower = last.nextElementSibling;
+    while (follower && (/^(SCRIPT|STYLE|TEMPLATE|LINK|META)$/.test(follower.tagName) || !follower.getClientRects().length)) {
+      follower = follower.nextElementSibling;
+    }
     var below = follower ? follower.getBoundingClientRect().top - last.getBoundingClientRect().bottom : 0;
     if (oldLine) {
       oldLine.style.setProperty('display', 'none', 'important');
@@ -721,7 +726,7 @@
       var gap = row.getBoundingClientRect().top - above.getBoundingClientRect().bottom;
       if (Math.abs(gap - 6) > 1) set('margin-top', 6 - gap);
     }
-    if (!follower) return;
+    if (!follower || !follower.getClientRects().length) return;
     var want = Math.max(18, Math.min(200, below));
     for (var j = 0; j < 2; j++) {
       var now = follower.getBoundingClientRect().top - row.getBoundingClientRect().bottom;
